@@ -304,6 +304,22 @@ async def async_GoveeAPI_ControlDevice(
             _LOGGER.warning("%s - async_GoveeAPI_ControlDevice: API returned None", entry_id)
             return False
 
+        # A rejected command still comes back as HTTP 200 with the failure carried in the body,
+        # e.g. {"msg": "Parameter value out of range", "code": 400, "capability": {"state":
+        # {"status": "failure", ...}}}. Treating that as success silently poisons the cache with
+        # a value the device never accepted, so check the body before going any further.
+        body_code = r.get("code")
+        cap_status = (r.get("capability") or {}).get("state", {}).get("status")
+        if (body_code is not None and body_code != 200) or cap_status == "failure":
+            _LOGGER.error(
+                "%s - async_GoveeAPI_ControlDevice: API rejected the command: code=%s msg=%s capability=%s",
+                entry_id,
+                body_code,
+                r.get("msg"),
+                r.get("capability"),
+            )
+            return False
+
         # API call succeeded — attempt best-effort cache update
         if r.get("capability") is not None:
             try:
