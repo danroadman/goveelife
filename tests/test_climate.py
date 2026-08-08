@@ -111,3 +111,33 @@ def test_kettle_exposes_undeclared_keep_warm_mode():
         # and it resolves back to a name instead of None when the device reports it
         cached.return_value = {"workMode": 6}
         assert climate.preset_mode == "Keep Warm"
+
+
+def test_kettle_diy_slots_become_individual_presets():
+    """DIY declares four selectable modeValue slots; sending modeValue 0 is rejected by the API."""
+    device_cfg = _load_device_fixture("h7170_2025-05-31.json")
+
+    with patch("custom_components.goveelife.climate.GoveeAPI_GetCachedStateValue") as cached:
+        cached.return_value = {"targetTemperature": 212, "unit": "Fahrenheit"}
+        climate = _create_climate(device_cfg)
+
+        assert climate.preset_modes == [
+            "DIY 1",
+            "DIY 2",
+            "DIY 3",
+            "DIY 4",
+            "Green Tea",
+            "Oolong Tea",
+            "Coffee",
+            "Black Tea/Boil",
+            "Keep Warm",
+        ]
+        for slot in (1, 2, 3, 4):
+            assert climate._attr_preset_modes_mapping_set[f"DIY {slot}"] == {"workMode": 1, "modeValue": slot}
+
+        # the non-DIY modes keep their declared defaultValue
+        assert climate._attr_preset_modes_mapping_set["Coffee"] == {"workMode": 4, "modeValue": 0}
+
+        # read-back distinguishes slots sharing workMode 1
+        cached.return_value = {"workMode": 1, "modeValue": 3}
+        assert climate.preset_mode == "DIY 3"

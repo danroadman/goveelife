@@ -153,19 +153,42 @@ class GoveeLifeClimate(ClimateEntity, GoveeLifePlatformEntity):
                     self._attr_preset_modes_mapping = {}
                     self._attr_preset_modes_mapping_set = {}
 
+                    mode_value_field = next(
+                        (f for f in cap["parameters"]["fields"] if f["fieldName"] == "modeValue"), None
+                    )
+
                     for workOption in capFieldWork.get("options", []):
-                        if workOption["name"] not in self._attr_preset_modes:
-                            self._attr_preset_modes.append(workOption["name"])
-                            self._attr_preset_modes_mapping[workOption["name"]] = workOption["value"]
-                            # Get the temperature value for this mode
-                            mode_value = 0
-                            for field in cap["parameters"]["fields"]:
-                                if field["fieldName"] == "modeValue" and "defaultValue" in field:
-                                    mode_value = field["defaultValue"]
-                            self._attr_preset_modes_mapping_set[workOption["name"]] = {
-                                "workMode": workOption["value"],
-                                "modeValue": mode_value,
-                            }
+                        if workOption["name"] in self._attr_preset_modes:
+                            continue
+                        # each work mode has its own modeValue entry: either a single defaultValue,
+                        # or a nested list of selectable slots (the DIY recipes on kettles)
+                        mode_value_option = next(
+                            (
+                                o
+                                for o in (mode_value_field or {}).get("options", [])
+                                if o.get("name") == workOption["name"]
+                            ),
+                            None,
+                        )
+                        slots = (mode_value_option or {}).get("options")
+
+                        if slots:
+                            for slot in slots:
+                                slot_name = f"{workOption['name']} {slot['value']}"
+                                self._attr_preset_modes.append(slot_name)
+                                self._attr_preset_modes_mapping[slot_name] = workOption["value"]
+                                self._attr_preset_modes_mapping_set[slot_name] = {
+                                    "workMode": workOption["value"],
+                                    "modeValue": slot["value"],
+                                }
+                            continue
+
+                        self._attr_preset_modes.append(workOption["name"])
+                        self._attr_preset_modes_mapping[workOption["name"]] = workOption["value"]
+                        self._attr_preset_modes_mapping_set[workOption["name"]] = {
+                            "workMode": workOption["value"],
+                            "modeValue": (mode_value_option or {}).get("defaultValue", 0),
+                        }
 
                     for mode_id, mode_name in UNDECLARED_WORK_MODES.get(self._device_cfg.get("type"), {}).items():
                         if mode_name in self._attr_preset_modes:
@@ -225,7 +248,14 @@ class GoveeLifeClimate(ClimateEntity, GoveeLifePlatformEntity):
         if work_mode is None:
             return None
 
-        # Find the preset mode name that matches this workMode value
+        # Find the preset mode name that matches this workMode value. Several presets can share a
+        # workMode (the DIY slots), so prefer an exact match on modeValue when the device reports it.
+        mode_value = value.get("modeValue")
+        if mode_value is not None:
+            for preset_name, sent in self._attr_preset_modes_mapping_set.items():
+                if sent.get("workMode") == work_mode and sent.get("modeValue") == mode_value:
+                    return preset_name
+
         for preset_name, preset_value in self._attr_preset_modes_mapping.items():
             if preset_value == work_mode:
                 return preset_name
