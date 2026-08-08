@@ -31,6 +31,13 @@ PLATFORM_DEVICE_TYPES = [
     "devices.types.kettle",
 ]
 
+# Work modes some devices report and accept but never declare in their capability enum.
+# The H7170 kettle sits in workMode 6 whenever its hold/keep-warm function is active,
+# with the hold temperature carried by sliderTemperature rather than a modeValue.
+UNDECLARED_WORK_MODES = {
+    "devices.types.kettle": {6: "Keep Warm"},
+}
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     """Set up the climate platform."""
@@ -159,6 +166,13 @@ class GoveeLifeClimate(ClimateEntity, GoveeLifePlatformEntity):
                                 "workMode": workOption["value"],
                                 "modeValue": mode_value,
                             }
+
+                    for mode_id, mode_name in UNDECLARED_WORK_MODES.get(self._device_cfg.get("type"), {}).items():
+                        if mode_name in self._attr_preset_modes:
+                            continue
+                        self._attr_preset_modes.append(mode_name)
+                        self._attr_preset_modes_mapping[mode_name] = mode_id
+                        self._attr_preset_modes_mapping_set[mode_name] = {"workMode": mode_id, "modeValue": 0}
             elif cap["type"] == "devices.capabilities.property" and cap["instance"] == "sensorTemperature":
                 pass  # do nothing as this is handled within 'current_temperature' property
             else:

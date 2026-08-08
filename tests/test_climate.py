@@ -95,3 +95,19 @@ async def test_set_temperature_uses_the_instance_the_device_exposes(cached_state
     sent = control.await_args.args[3]
     assert sent["instance"] == "sliderTemperature"
     assert sent["value"] == {"temperature": 200, "unit": expected_unit}
+
+
+def test_kettle_exposes_undeclared_keep_warm_mode():
+    """The H7170 reports workMode 6 for hold/keep-warm but never declares it in its enum."""
+    device_cfg = _load_device_fixture("h7170_2025-05-31.json")
+
+    with patch("custom_components.goveelife.climate.GoveeAPI_GetCachedStateValue") as cached:
+        cached.return_value = {"targetTemperature": 212, "unit": "Fahrenheit"}
+        climate = _create_climate(device_cfg)
+
+        assert "Keep Warm" in climate.preset_modes
+        assert climate._attr_preset_modes_mapping_set["Keep Warm"] == {"workMode": 6, "modeValue": 0}
+
+        # and it resolves back to a name instead of None when the device reports it
+        cached.return_value = {"workMode": 6}
+        assert climate.preset_mode == "Keep Warm"
